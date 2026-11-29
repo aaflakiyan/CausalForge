@@ -41,6 +41,31 @@ class TestPairedExperiments(unittest.TestCase):
         self.assertEqual(a["f"].steps, a["r"].steps)
         self.assertAlmostEqual(a["f"].time, a["r"].time)
 
+    def test_replay_matches_native_step_from_noninitial_contact_state(self):
+        """Compare against independent MjData, not another replay branch."""
+        import mujoco
+
+        for _ in range(200):
+            self.runner.data.ctrl[:] = 5.0
+            mujoco.mj_step(self.model, self.runner.data)
+        mujoco.mj_forward(self.model, self.runner.data)
+        self.assertGreater(self.runner.data.ncon, 0)
+        self.runner.data.qfrc_applied[:] = 0.3
+        initial = self.runner.snapshot()
+        spec = mujoco.mjtState.mjSTATE_INTEGRATION
+        for control in (5.0, -5.0):
+            actions = np.full((80, 1), control)
+            native = mujoco.MjData(self.model)
+            mujoco.mj_setState(self.model, native, np.asarray(initial.state), spec)
+            for action in actions:
+                native.ctrl[:] = action
+                mujoco.mj_step(self.model, native)
+            outcome = self.runner.compare(initial, {"candidate": actions})["candidate"]
+            np.testing.assert_allclose(outcome.qpos, native.qpos, rtol=0, atol=1e-12)
+            np.testing.assert_allclose(outcome.qvel, native.qvel, rtol=0, atol=1e-12)
+            self.assertAlmostEqual(outcome.time, native.time, places=12)
+            self.assertEqual(self.runner.snapshot(), initial)
+
     def test_snapshot_restores_input_and_warmstart(self):
         self.runner.data.ctrl[:] = 2
         self.runner.data.qacc_warmstart[:] = 0.4
