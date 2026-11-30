@@ -98,9 +98,9 @@ class PairedExperiments:
                 for action in actions:
                     self.data.ctrl[:] = action
                     self._mj.mj_step(self.model, self.data)
-                    # Refresh contact geometry for the post-step configuration.
-                    # This diagnostic forward call is identical for all branches.
-                    self._mj.mj_forward(self.model, self.data)
+                    # Contacts are those evaluated by native mj_step, not a
+                    # refreshed post-integration configuration. Never insert
+                    # mj_forward into the integration trajectory.
                     contacts += int(self.data.ncon > 0)
                     if not (np.isfinite(self.data.qpos).all()
                             and np.isfinite(self.data.qvel).all()):
