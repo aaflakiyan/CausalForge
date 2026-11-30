@@ -49,15 +49,16 @@ class TestInsertionFixture(unittest.TestCase):
             self.assertEqual(runner.data.ncon, 0)
             outcome = runner.compare(snapshot, {"insert": controls})["insert"]
             self.assertEqual(runner.snapshot(), snapshot)
-            # Independent native rollout; read force at the pre-integration
-            # dynamics state, before mj_step advances position and time.
+            # Independent native rollout: no extra forward calls between steps.
+            # Contact forces are the solver outputs of the native step, not
+            # a refreshed post-integration configuration.
             native = mujoco.MjData(model)
             mujoco.mj_setState(model, native, np.asarray(snapshot.state),
                                mujoco.mjtState.mjSTATE_INTEGRATION)
             peak = 0.0
             for action in controls:
                 native.ctrl[:] = action
-                mujoco.mj_forward(model, native)
+                mujoco.mj_step(model, native)
                 for i in range(native.ncon):
                     c = native.contact[i]
                     if tip not in (c.geom1, c.geom2) or c.efc_address < 0:
@@ -68,7 +69,6 @@ class TestInsertionFixture(unittest.TestCase):
                     # Norm is frame invariant; no summation of different
                     # contact frames and no claim of net tool wrench.
                     peak = max(peak, float(np.linalg.norm(wrench[:3])))
-                mujoco.mj_step(model, native)
             np.testing.assert_allclose(outcome.qpos, native.qpos, atol=1e-9, rtol=0)
             self.assertAlmostEqual(outcome.time, 0.8, places=10)
             results.append((outcome, peak))
