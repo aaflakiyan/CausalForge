@@ -57,10 +57,31 @@ class TestPairedExperiments(unittest.TestCase):
             actions = np.full((80, 1), control)
             native = mujoco.MjData(self.model)
             mujoco.mj_setState(self.model, native, np.asarray(initial.state), spec)
+            from unittest.mock import patch
+            expected = []
             for action in actions:
                 native.ctrl[:] = action
                 mujoco.mj_step(self.model, native)
-            outcome = self.runner.compare(initial, {"candidate": actions})["candidate"]
+                state = np.empty(mujoco.mj_stateSize(self.model, spec))
+                mujoco.mj_getState(self.model, native, state, spec)
+                expected.append(state.copy())
+
+            actual = []
+            native_step = mujoco.mj_step
+
+            def record_step(model, data):
+                native_step(model, data)
+                state = np.empty(mujoco.mj_stateSize(model, spec))
+                mujoco.mj_getState(model, data, state, spec)
+                actual.append(state.copy())
+
+            with patch.object(mujoco, "mj_step", side_effect=record_step):
+                outcome = self.runner.compare(initial, {"candidate": actions})["candidate"]
+            self.assertEqual(len(actual), len(expected))
+            for step, (observed, reference) in enumerate(zip(actual, expected)):
+                np.testing.assert_allclose(
+                    observed, reference, rtol=0, atol=1e-12,
+                    err_msg=f"Integration state differs at step {step + 1}")
             np.testing.assert_allclose(outcome.qpos, native.qpos, rtol=0, atol=1e-12)
             np.testing.assert_allclose(outcome.qvel, native.qvel, rtol=0, atol=1e-12)
             self.assertAlmostEqual(outcome.time, native.time, places=12)
