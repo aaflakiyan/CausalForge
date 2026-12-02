@@ -59,6 +59,14 @@ jobs:
             python -m vla_council.causalforge.physical_distillation --backend mujoco --train 36 --test 24 --seed "$seed" --out "runs/student-mujoco-seed-$seed.json"
           done
           python -m vla_council.causalforge.aggregate_physics runs/student-mujoco-seed-*.json --out runs/student-mujoco-aggregate.json
+      - name: Exploratory insertion acquisition comparison
+        run: python -m vla_council.causalforge.insertion_comparison --out runs/insertion-comparison
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: insertion-comparison
+          path: runs/insertion-comparison/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
