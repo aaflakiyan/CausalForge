@@ -27,7 +27,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install -e '.[mujoco]'
+      # Versions observed in successful CPU run 46428066711.
+      - run: python -m pip install -e '.[mujoco]' 'mujoco==3.17.0' 'numpy==2.4.6'
+      - name: Required physical experiment tests (no skips)
+        run: |
+          python - <<'PY'
+          import unittest
+          import mujoco
+          import numpy
+          assert mujoco.__version__ == "3.17.0"
+          assert numpy.__version__ == "2.4.6"
+          loader = unittest.TestLoader()
+          suite = unittest.TestSuite()
+          for pattern in ("test_paired_experiments.py", "test_insertion_fixture.py"):
+              tests = loader.discover("tests", pattern=pattern)
+              if tests.countTestCases() == 0:
+                  raise SystemExit(f"No tests discovered: {pattern}")
+              suite.addTests(tests)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped:
+              raise SystemExit("Required physics tests failed or skipped")
+          PY
       - run: python -m unittest discover -s tests -v
       - run: python -m vla_council.causalforge.demo --true both --out runs/diagnostic.json
       - run: python -m vla_council.causalforge.benchmark --backend mujoco --trials 4 --out runs/benchmark-mujoco.json
@@ -39,6 +59,14 @@ jobs:
             python -m vla_council.causalforge.physical_distillation --backend mujoco --train 36 --test 24 --seed "$seed" --out "runs/student-mujoco-seed-$seed.json"
           done
           python -m vla_council.causalforge.aggregate_physics runs/student-mujoco-seed-*.json --out runs/student-mujoco-aggregate.json
+      - name: Exploratory insertion acquisition comparison
+        run: python -m vla_council.causalforge.insertion_comparison --out runs/insertion-comparison
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: insertion-comparison
+          path: runs/insertion-comparison/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
