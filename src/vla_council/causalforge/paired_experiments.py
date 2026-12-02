@@ -95,16 +95,27 @@ class PairedExperiments:
             for name, actions in validated.items():
                 self.restore(snapshot)
                 contacts = 0
+                integration = np.empty(self._size, dtype=np.float64)
+                dt = float(self.model.opt.timestep)
+                if not np.isfinite(dt) or dt <= 0:
+                    raise RuntimeError("Invalid simulator timestep")
                 for action in actions:
+                    before = float(self.data.time)
+                    warnings = np.array(self.data.warning.number, copy=True)
                     self.data.ctrl[:] = action
                     self._mj.mj_step(self.model, self.data)
                     # Contacts are those evaluated by native mj_step, not a
                     # refreshed post-integration configuration. Never insert
                     # mj_forward into the integration trajectory.
                     contacts += int(self.data.ncon > 0)
-                    if not (np.isfinite(self.data.qpos).all()
-                            and np.isfinite(self.data.qvel).all()):
+                    self._mj.mj_getState(self.model, self.data, integration, self._spec)
+                    if not np.isfinite(integration).all():
                         raise RuntimeError("Non-finite simulation trajectory")
+                    if not np.isclose(float(self.data.time), before + dt,
+                                      rtol=0, atol=dt * 1e-6):
+                        raise RuntimeError("Unexpected simulator clock discontinuity/reset")
+                    if np.any(np.asarray(self.data.warning.number) != warnings):
+                        raise RuntimeError("Simulator warning counters changed during step")
                 outcomes[name] = Outcome(
                     float(self.data.time), tuple(self.data.qpos),
                     tuple(self.data.qvel), contacts, len(actions))

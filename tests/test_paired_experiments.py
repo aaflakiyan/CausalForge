@@ -87,6 +87,28 @@ class TestPairedExperiments(unittest.TestCase):
             self.assertAlmostEqual(outcome.time, native.time, places=12)
             self.assertEqual(self.runner.snapshot(), initial)
 
+    def test_rejects_injected_reset_and_restores_snapshot(self):
+        import mujoco
+        from unittest.mock import patch
+
+        initial = self.runner.snapshot()
+        native_step = mujoco.mj_step
+        calls = 0
+
+        def reset_after_second_step(model, data):
+            nonlocal calls
+            calls += 1
+            native_step(model, data)
+            if calls == 2:
+                mujoco.mj_resetData(model, data)
+
+        with patch.object(mujoco, "mj_step", side_effect=reset_after_second_step):
+            with self.assertRaisesRegex(RuntimeError, "clock discontinuity/reset"):
+                self.runner.compare(initial, {"reset": np.ones((4, 1))})
+        self.assertEqual(calls, 2)
+        self.assertEqual(self.runner.snapshot(), initial)
+        self.assertEqual(self.runner.compare(initial, {"valid": np.ones((4, 1))})["valid"].steps, 4)
+
     def test_snapshot_restores_input_and_warmstart(self):
         self.runner.data.ctrl[:] = 2
         self.runner.data.qacc_warmstart[:] = 0.4
